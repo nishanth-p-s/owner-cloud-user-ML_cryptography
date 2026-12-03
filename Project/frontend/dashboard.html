@@ -1,0 +1,334 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Sleep Model Dashboard</title>
+
+    <link rel="stylesheet" href="common.css">
+    <link rel="stylesheet" href="user.css">
+</head>
+
+<body>
+
+<main class="card wide" style="display:block;padding:28px">
+
+    <div class="bar">
+        <div>
+            <h1>Sleep Model</h1>
+            <p style="margin:0;color:var(--mute)">
+                Signed in as <strong id="who"></strong>
+            </p>
+        </div>
+
+        <button id="out-btn" class="alt" type="button">
+            Sign out
+        </button>
+    </div>
+
+    <hr>
+
+    <h2>Upload EEG Dataset</h2>
+
+    <p>
+        Upload your NumPy EEG input file.
+    </p>
+
+    <label for="x-file">EEG input file (X.npy)</label>
+    <input
+        type="file"
+        id="x-file"
+        accept=".npy"
+        required
+    >
+
+    <button id="run-btn" type="button">
+        Upload and Run Query
+    </button>
+
+    <pre class="out" id="status" role="status"></pre>
+
+    <hr>
+
+    <h2>Prediction Results</h2>
+
+    <div id="results"></div>
+
+</main>
+
+<script src="common.js"></script>
+<script src="user-config.js"></script>
+
+<script type="module">
+
+import { load } from "https://cdn.jsdelivr.net/npm/npyjs@1.0.4/+esm";
+
+// ---------------- AUTHENTICATION ----------------
+
+const uid = sessionStorage.getItem("uid");
+const token = sessionStorage.getItem("access_token");
+
+if (!uid || !token) {
+    sessionStorage.removeItem("uid");
+    sessionStorage.removeItem("access_token");
+    location.replace("login.html");
+}
+
+$("#who").textContent = uid;
+
+$("#out-btn").onclick = () => {
+    sessionStorage.removeItem("uid");
+    sessionStorage.removeItem("access_token");
+    location.href = "login.html";
+};
+
+
+// ---------------- HELPER FUNCTIONS ----------------
+
+function reshapeArray(data, shape) {
+
+    let index = 0;
+
+    function build(dim) {
+
+        if (dim === shape.length) {
+            return Number(data[index++]);
+        }
+
+        const result = [];
+
+        for (let i = 0; i < shape[dim]; i++) {
+            result.push(build(dim + 1));
+        }
+
+        return result;
+    }
+
+    return build(0);
+}
+
+
+function getErrorMessage(data) {
+
+    if (typeof data === "string") return data;
+
+    if (data?.detail) return data.detail;
+
+    return JSON.stringify(data);
+}
+
+
+// ---------------- SEND QUERY ----------------
+async function sendQuery(X) {
+
+    const response = await fetch(`${USER_URL}/query`, {
+
+        method: "POST",
+
+        headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${token}`
+        },
+
+        body: JSON.stringify({
+            X: X
+        })
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+        throw new Error(data.detail || "Query failed");
+    }
+
+    return data;
+}
+
+// ---------------- FEEDBACK ----------------
+
+async function submitFeedback(feedback, X, prediction, button, output) {
+
+    if (!feedback.trim()) {
+        output.textContent = "Please enter your feedback.";
+        return;
+    }
+
+    button.disabled = true;
+    output.textContent = "Submitting feedback...";
+
+    try {
+
+        let predictedLabels;
+
+        if (Array.isArray(prediction)) {
+
+            predictedLabels = prediction.map(String);
+
+        } else {
+
+            predictedLabels = String(prediction ?? "")
+                .split(",")
+                .map(label => label.trim())
+                .filter(Boolean);
+        }
+
+        const response = await fetch(`${USER_URL}/submit_feedback`, {
+
+            method: "POST",
+
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${token}`
+            },
+
+            body: JSON.stringify({
+                feedback: feedback,
+                X: X,
+                y: predictedLabels
+            })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(getErrorMessage(data));
+        }
+
+        output.textContent = data.detail || "Feedback submitted.";
+
+    } catch (error) {
+
+        output.textContent = "Feedback error: " + error.message;
+
+    } finally {
+
+        button.disabled = false;
+    }
+}
+
+
+
+// ---------------- DISPLAY RESULT ----------------
+
+function displayResult(prediction, X) {
+
+    const container = document.createElement("section");
+
+    container.style.marginTop = "20px";
+    container.style.padding = "16px";
+    container.style.border = "1px solid var(--mute)";
+    container.style.borderRadius = "10px";
+
+    const heading = document.createElement("h3");
+    heading.textContent = "Query 1";
+
+    const predictionText = document.createElement("pre");
+    predictionText.textContent =
+        "Cloud prediction:\n" +
+        JSON.stringify(prediction, null, 2);
+
+    const feedbackLabel = document.createElement("label");
+    feedbackLabel.textContent = "Feedback";
+
+    const feedbackInput = document.createElement("textarea");
+    feedbackInput.placeholder = "Enter feedback about this prediction...";
+
+    const feedbackButton = document.createElement("button");
+    feedbackButton.textContent = "Submit Feedback";
+    feedbackButton.type = "button";
+
+    const feedbackOutput = document.createElement("pre");
+    feedbackOutput.className = "out";
+
+    feedbackButton.onclick = () => {
+
+        const predictedValue =
+            prediction && typeof prediction === "object"
+                ? prediction.prediction
+                : prediction;
+
+        submitFeedback(
+            feedbackInput.value,
+            X,
+            predictedValue,
+            feedbackButton,
+            feedbackOutput
+        );
+    };
+
+    container.append(
+        heading,
+        predictionText,
+        feedbackLabel,
+        feedbackInput,
+        feedbackButton,
+        feedbackOutput
+    );
+
+    $("#results").appendChild(container);
+}
+
+
+// ---------------- RUN ONE EEG QUERY ----------------
+
+$("#run-btn").onclick = async () => {
+
+    const xFile = $("#x-file").files[0];
+
+    if (!xFile) {
+        show("#status", "Please upload X.npy.", false);
+        return;
+    }
+
+    $("#run-btn").disabled = true;
+    $("#results").innerHTML = "";
+
+    try {
+
+        show("#status", "Reading EEG dataset...");
+
+        // Load X.npy
+
+        const xNpy = await load(xFile);
+
+        const X = reshapeArray(xNpy.data, xNpy.shape);
+
+        if (!Array.isArray(X) || X.length === 0) {
+            throw new Error("The EEG dataset is empty or invalid.");
+        }
+
+        // Always select exactly one EEG window.
+
+        const XSample = X[0];
+
+        show("#status", "Sending EEG window 1 to the cloud...");
+
+        // Send first EEG window to cloud.
+
+        const result = await sendQuery(XSample);
+
+        // Display prediction.
+
+        displayResult(result, XSample);
+
+        show("#status", "Query completed successfully.");
+
+    } catch (error) {
+
+        show(
+            "#status",
+            "Error: " + error.message,
+            false
+        );
+
+    } finally {
+
+        $("#run-btn").disabled = false;
+    }
+};
+
+</script>
+
+</body>
+</html>

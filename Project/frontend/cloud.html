@@ -1,0 +1,25 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cloud console</title><link rel="stylesheet" href="common.css"><style>:root{--accent:#4b5fa8}</style></head><body>
+<header><h1>Cloud console</h1><p>Inspect what the cloud server holds: registered users, queued requests, and the live model.</p></header>
+<main>
+<section><label class="base">Cloud server<input id="base" value="http://127.0.0.1:8002"></label></section>
+<section><h2>Test the deployed model</h2>
+<label>Input X (JSON array of numbers)<textarea id="x" placeholder="[0.12, 0.08, ...]"></textarea></label>
+<button id="q">Run query</button><pre class="out" id="qout"></pre></section>
+<section><h2>Owner access</h2>
+<p class="note">Needed for the two panels below. Use this page on a trusted local machine only: the key is sent from your browser.</p>
+<div class="row"><label>Owner ID<input id="oid" value="alice"></label><label>API key<input id="key" type="password" autocomplete="off"></label></div></section>
+<section><h2>Registered users</h2><button id="ud" class="alt">Load users</button><pre class="out" id="udout"></pre></section>
+<section><h2>Registration requests</h2>
+<label class="base">View<select id="mode"><option value="owner">owner</option><option value="cloud">cloud</option></select></label>
+<button id="pr" class="alt">Load requests</button><pre class="out" id="prout"></pre></section>
+</main>
+<script src="common.js"></script><script>
+const B=()=>$('#base').value,H=()=>({owner_id:$('#oid').value,api_key:$('#key').value});
+// Passwords are hidden in display only; the cloud still returns them.
+const mask=o=>JSON.parse(JSON.stringify(o,(k,v)=>k==='password'?'••••':v));
+$('#q').onclick=async()=>{const X=parseX('#x');if(!X)return show('#qout','X must be a JSON array, for example [0.1, 0.2, ...].',false);
+  report('#qout',await api(B(),'/query',{method:'POST',body:{X}}))};
+$('#ud').onclick=async()=>{const r=await api(B(),'/user_data',{headers:H()});if(r.ok)r.data=mask(r.data);report('#udout',r)};
+$('#pr').onclick=async()=>{const r=await api(B(),'/pending_user_requests',{headers:H(),params:{mode:$('#mode').value}});if(r.ok)r.data=mask(r.data);report('#prout',r)};
+</script></body></html>

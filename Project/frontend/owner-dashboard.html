@@ -1,0 +1,201 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Owner dashboard</title><link rel="stylesheet" href="common.css"><link rel="stylesheet" href="owner.css"></head><body>
+<header class="top"><div><h1>Owner dashboard</h1><p>Signed in as <strong id="who"></strong></p></div>
+<button id="so" class="alt" type="button">Sign out</button></header>
+<main class="shell">
+<nav aria-label="Owner operations">
+<button type="button" data-view="build" id="n-build">Build model</button>
+<button type="button" data-view="deploy" id="n-deploy">Deploy model</button>
+<button type="button" data-view="approve" id="n-approve">Approve users</button>
+<button type="button" data-view="users" id="n-users">Manage users</button>
+<button type="button" disabled>New data</button>
+<button type="button" disabled>Rebuild model</button>
+</nav>
+<div>
+<section id="v-build">
+<h2>Build model</h2>
+<p class="note">Train a model from a dataset. The file must be a .npz containing arrays X and y. Current spec: 6000 inputs, 64 hidden units, 6 outputs.</p>
+<label for="ds" style="margin-top:12px">Dataset (.npz)</label><input id="ds" type="file" accept=".npz">
+<p class="note" id="finfo"></p>
+<button id="go" type="button">Start training</button>
+<div><span id="pill" class="pill" hidden></span></div>
+<pre class="out" id="bout" role="status"></pre>
+</section>
+
+<section id="v-deploy" hidden>
+<h2>Deploy model</h2>
+<p class="note">Sends the model built on this machine to the cloud. It replaces the model users are currently querying.</p>
+<div class="tw"><table><thead><tr><th>File</th><th>Size</th><th>Last built</th></tr></thead><tbody id="mfiles"></tbody></table></div>
+<button id="dpl" type="button" disabled>Deploy to cloud</button>
+<button id="drf" class="alt" type="button">Refresh</button>
+<pre class="out" id="dout" role="status"></pre>
+</section>
+
+<section id="v-approve" hidden>
+<h2>Approve users</h2>
+<p class="note">Registration requests waiting for your decision. Rows left on Skip stay pending.</p>
+<div class="tw" id="atw" hidden><table><thead><tr><th>UID</th><th>Name</th><th>Phone</th><th>Email</th><th>End user ID</th><th>Decision</th></tr></thead><tbody id="abody"></tbody></table></div>
+<button id="asend" type="button" hidden>Submit decisions</button>
+<button id="arf" class="alt" type="button">Refresh</button>
+<pre class="out" id="aout" role="status"></pre>
+</section>
+
+<section id="v-users" hidden>
+<h2>Manage users</h2>
+<div class="tools"><label>Filter by UID, name or email<input id="uq" type="search"></label><button id="urf" class="alt" type="button">Refresh</button></div>
+<div class="tw"><table><thead><tr><th>UID</th><th>Name</th><th>Phone</th><th>Email</th><th>End user ID</th><th></th></tr></thead><tbody id="ubody"></tbody></table></div>
+<pre class="out" id="uout" role="status"></pre>
+</section>
+</div>
+</main>
+<script src="common.js"></script><script src="owner-config.js"></script><script>
+const owner=sessionStorage.getItem('owner_id');
+if(!owner)location.replace('owner-login.html');
+$('#who').textContent=owner;
+$('#so').onclick=()=>{sessionStorage.removeItem('owner_id');location.href='index.html'};
+const OWN=(p,o)=>api(OWNER_URL,p,o);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const kb=n=>n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(1)+' MB';
+const rows=o=>Object.entries(o||{}).filter(([,v])=>v&&typeof v==='object');
+const userCells=(uid,v)=>[uid,v.name,v.ph_no,v.mail_id,v.user_end_user_id].map(x=>`<td>${esc(x)||'–'}</td>`).join('');
+
+/* ---------- navigation ---------- */
+const views=['build','deploy','approve','users'];
+const loaders={deploy:loadModel,approve:loadPending,users:loadUsers};
+function go(v){
+  if(!views.includes(v))v='build';
+  views.forEach(x=>{
+    $('#v-'+x).hidden=x!==v;
+    const b=$('#n-'+x);v===x?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
+  });
+  if(location.hash!=='#'+v)history.replaceState(null,'','#'+v);
+  if(loaders[v])loaders[v]();
+}
+document.querySelectorAll('nav button[data-view]').forEach(b=>b.onclick=()=>go(b.dataset.view));
+addEventListener('hashchange',()=>go(location.hash.slice(1)));
+
+/* ---------- build model ---------- */
+let timer=null;
+$('#ds').onchange=()=>{const f=$('#ds').files[0];$('#finfo').textContent=f?`${f.name} · ${kb(f.size)}`:''};
+function render(s){
+  const p=$('#pill');p.hidden=s.state==='idle';p.textContent=s.state;p.className='pill '+s.state;
+  if(s.state!=='idle')show('#bout',s.detail||s.state,s.state!=='error');
+  $('#go').disabled=s.state==='running';
+}
+function start(){if(!timer)timer=setInterval(poll,2000)}
+function stop(){clearInterval(timer);timer=null}
+async function poll(){
+  const r=await OWN('/build_status');
+  if(!r.ok){stop();return report('#bout',r)}
+  render(r.data);
+  r.data.state==='running'?start():stop();
+}
+$('#go').onclick=async()=>{
+  const f=$('#ds').files[0];
+  if(!f)return show('#bout','Choose a .npz dataset first.',false);
+  if(!/\.npz$/i.test(f.name))return show('#bout','The dataset must be a .npz file.',false);
+  const fd=new FormData();fd.append('dataset',f);
+  $('#go').disabled=true;
+  const r=await OWN('/build_model',{method:'POST',form:fd});
+  if(!r.ok){$('#go').disabled=false;return report('#bout',r)}
+  render({state:'running',detail:'Training started…'});start();
+};
+
+/* ---------- deploy model ---------- */
+async function loadModel(){
+  const r=await OWN('/model_info');
+  if(!r.ok){$('#dpl').disabled=true;return report('#dout',r)}
+  const names=Object.keys(r.data);
+  $('#mfiles').innerHTML=names.map(n=>{const f=r.data[n];
+    return `<tr><td>${esc(n)}</td><td>${f?kb(f.size):'Not found'}</td><td>${f?esc(new Date(f.modified*1000).toLocaleString()):'–'}</td></tr>`}).join('');
+  const ready=names.every(n=>r.data[n]);
+  $('#dpl').disabled=!ready;
+  show('#dout',ready?'Model files found. Ready to deploy.':'No trained model found. Build a model first.',ready);
+}
+$('#drf').onclick=loadModel;
+$('#dpl').onclick=async()=>{
+  if(!confirm('Deploy this model to the cloud? It replaces the model currently being served.'))return;
+  $('#dpl').disabled=true;show('#dout','Deploying…');
+  const r=await OWN('/deploy',{method:'POST'});
+  $('#dpl').disabled=false;
+  r.ok?show('#dout',(r.data&&r.data.message)||'Model deployed.'):report('#dout',r);
+};
+
+/* ---------- approve users ---------- */
+async function loadPending(){
+    const r = await OWN('/pending_user_requests');
+
+    if(!r.ok) return report('#aout', r);
+
+    // Handle the Owner API's [response_body, status_code] format
+    if(Array.isArray(r.data) && r.data[1] !== 200)
+        return show(
+            '#aout',
+            (r.data[0] && r.data[0].detail) || 'Could not load requests.',
+            false
+        );
+
+    // Extract actual request data
+    const all = Array.isArray(r.data) ? r.data[0] : r.data;
+
+    // Convert all returned requests into rows (NO FILTERING)
+    const w = rows(all);
+
+    $('#abody').innerHTML = w.map(([uid,v]) => `
+        <tr data-uid="${esc(uid)}">
+            ${userCells(uid,v)}
+            <td>
+                <select aria-label="Decision for ${esc(uid)}">
+                    <option value="">Skip</option>
+                    <option value="yes">Approve</option>
+                    <option value="no">Reject</option>
+                </select>
+            </td>
+        </tr>
+    `).join('');
+
+    $('#atw').hidden = $('#asend').hidden = !w.length;
+
+    show(
+        '#aout',
+        w.length ? `${w.length} request(s) found.` : 'No requests found.'
+    );
+}
+$('#arf').onclick=loadPending;
+$('#asend').onclick=async()=>{
+  const d={};document.querySelectorAll('#abody tr').forEach(tr=>{const v=tr.querySelector('select').value;if(v)d[tr.dataset.uid]=v});
+  const n=Object.keys(d).length;
+  if(!n)return show('#aout','Choose Approve or Reject for at least one request.',false);
+  $('#asend').disabled=true;
+  const r=await OWN('/owner_decision',{method:'POST',body:d});
+  $('#asend').disabled=false;
+  if(!r.ok)return report('#aout',r);
+  await loadPending();show('#aout',`Saved ${n} decision(s).`);
+};
+
+/* ---------- manage users ---------- */
+let users=[];
+async function loadUsers(){
+  const r=await OWN('/users');
+  if(!r.ok)return report('#uout',r);
+  users=rows(r.data);drawUsers();
+}
+function drawUsers(){
+  const q=$('#uq').value.trim().toLowerCase();
+  const list=users.filter(([uid,v])=>!q||[uid,v.name,v.mail_id].join(' ').toLowerCase().includes(q));
+  $('#ubody').innerHTML=list.map(([uid,v])=>`<tr>${userCells(uid,v)}<td><button class="sm danger" type="button" data-rm="${esc(uid)}" aria-label="Remove user ${esc(uid)}">Remove</button></td></tr>`).join('');
+  show('#uout',`${list.length} of ${users.length} user(s).`);
+}
+$('#uq').oninput=drawUsers;
+$('#urf').onclick=loadUsers;
+$('#ubody').onclick=async e=>{
+  const uid=e.target.dataset.rm;if(!uid)return;
+  if(!confirm(`Remove user ${uid}? They lose access immediately.`))return;
+  const r=await OWN('/remove_user',{method:'POST',params:{UID:uid}});
+  if(!r.ok)return report('#uout',r);
+  await loadUsers();show('#uout',`User ${uid} removed.`);
+};
+
+go(location.hash.slice(1));
+poll(); // resumes the build status view if a build is already running
+</script></body></html>

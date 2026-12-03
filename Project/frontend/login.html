@@ -1,0 +1,29 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in</title><link rel="stylesheet" href="common.css"><link rel="stylesheet" href="user.css"></head><body>
+<main class="card" style="display:block;padding:28px">
+<h1>Sign in</h1><p>Use the User ID you received when you registered.</p>
+<form id="f" novalidate>
+<label for="uid">User ID</label><input id="uid" autocomplete="username" inputmode="numeric" required>
+<label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required>
+<button id="go" type="submit">Sign in</button>
+<pre class="out" id="out" role="alert"></pre>
+</form>
+<p class="alt-link">New here? <a href="signup.html">Create an account</a></p>
+<p class="alt-link">Waiting for approval? <a href="signup.html#status">Check your request status</a></p>
+<p class="alt-link"><a href="index.html">Not a user? Choose a different role</a></p>
+</main>
+<script src="common.js"></script><script src="user-config.js"></script><script>
+if(sessionStorage.getItem('uid'))location.replace('dashboard.html');
+$('#f').onsubmit=async e=>{
+  e.preventDefault();
+  const uid=$('#uid').value.trim(),pw=$('#pw').value;
+  if(!uid||!pw)return show('#out','Enter your User ID and password.',false);
+  $('#go').disabled=true;
+  const r=await api(USER_URL,'/login',{method:'POST',body:{UID:uid,password:pw}});
+  $('#go').disabled=false;
+  if(!r.ok)return report('#out',r);
+  sessionStorage.setItem('uid', uid);
+  sessionStorage.setItem('access_token', r.data.access_token);
+  location.href = 'dashboard.html';
+};
+</script></body></html>

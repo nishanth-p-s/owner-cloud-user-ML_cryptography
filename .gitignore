@@ -1,0 +1,43 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Archives
+*.zip
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Databases
+*.sqlite3
+*.db
+
+# Dataset files
+*.npz
+*.npy
+
+# Model weights (optional)
+# *.pth
+
+# Private keys
+**/cloud_private.json
+**/owner_private.json
+**/private.json
+
+# User data
+**/cloud_user_data/
+**/fake_user_data.json
+
+# Environment variables
+.env
+.env.*
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db

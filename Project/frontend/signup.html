@@ -1,0 +1,78 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Create account</title><link rel="stylesheet" href="common.css"><link rel="stylesheet" href="user.css"></head><body>
+<main class="card wide" style="display:block;padding:28px">
+<div id="form">
+<h1>Create an account</h1><p>The owner reviews every request before your account is active.</p>
+<form id="f" novalidate>
+<label for="name">Full name</label><input id="name" autocomplete="name" required>
+<label for="ph_no">Phone number</label><input id="ph_no" type="tel" autocomplete="tel" required>
+<label for="mail_id">Email</label><input id="mail_id" type="email" autocomplete="email" required>
+<label for="pw">Password</label><input id="pw" type="password" autocomplete="new-password" required>
+<label for="pw2">Confirm password</label><input id="pw2" type="password" autocomplete="new-password" required>
+<label for="ruid">Preferred User ID (optional, leave blank to get one assigned)</label><input id="ruid" inputmode="text">
+<label for="enduid">End User ID</label>
+<input
+    id="enduid"
+    type="text"
+    placeholder="Enter your End User ID"
+    required
+>
+<button id="go" type="submit">Request account</button>
+<pre class="out" id="out" role="alert"></pre>
+</form></div>
+<div id="done" hidden>
+<h1>Request sent</h1><p>Save this User ID. You need it to sign in once the owner approves.</p>
+<div class="uid" id="newuid"></div>
+<a href="login.html">Go to sign in</a>
+</div>
+<hr><section id="status" style="border:0;padding:0;background:none">
+<h2 style="margin-top:16px">Check request status</h2>
+<form id="sf" novalidate>
+<label for="suid">User ID</label><input id="suid" inputmode="numeric">
+<label for="spw">Password</label><input id="spw" type="password" autocomplete="current-password">
+<button class="alt" type="submit">Check status</button>
+<pre class="out" id="sout" role="status"></pre></form></section>
+<p class="alt-link">Already approved? <a href="login.html">Sign in</a></p>
+</main>
+<script src="common.js"></script><script src="user-config.js"></script><script>
+$('#f').onsubmit=async e=>{
+  e.preventDefault();
+  const v=id=>$('#'+id).value.trim();
+  if (
+  !v('name') ||
+  !v('ph_no') ||
+  !v('mail_id') ||
+  !v('enduid') ||
+  !$('#pw').value ||
+  !$('#pw2').value
+) {
+  return show('#out', 'Fill in all required fields.', false);
+}
+  if(!/^\S+@\S+\.\S+$/.test(v('mail_id')))return show('#out','Enter a valid email address.',false);
+  if($('#pw').value!==$('#pw2').value)return show('#out','The passwords do not match.',false);
+  $('#go').disabled=true;
+ 
+const r = await api(USER_URL, '/register', {
+    method: 'POST',
+    body: {
+        UID: v('ruid'),
+        user_end_user_id: v('enduid'),
+        name: v('name'),
+        ph_no: v('ph_no'),
+        mail_id: v('mail_id'),
+        password: $('#pw').value
+    }
+});
+
+  $('#go').disabled=false;
+  if(!r.ok)return report('#out',r);
+  $('#newuid').textContent=r.data.UID;$('#suid').value=r.data.UID;
+  $('#form').hidden=true;$('#done').hidden=false;
+};
+$('#sf').onsubmit=async e=>{
+  e.preventDefault();
+  if(!$('#suid').value.trim()||!$('#spw').value)return show('#sout','Enter your User ID and password.',false);
+  const r=await api(USER_URL,'/registration_status',{method:'POST',body:{UID:$('#suid').value.trim(),password:$('#spw').value}});
+  show('#sout',r.ok?r.data.detail:r.data,r.ok);
+};
+</script></body></html>

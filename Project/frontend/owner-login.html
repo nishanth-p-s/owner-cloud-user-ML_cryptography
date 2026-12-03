@@ -1,0 +1,30 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Owner sign in</title><link rel="stylesheet" href="common.css"><link rel="stylesheet" href="user.css"><link rel="stylesheet" href="owner.css"></head><body>
+<main class="card" style="display:block;padding:28px">
+<h1>Owner sign in</h1><p>Enter your owner ID and API key.</p>
+<form id="f" novalidate>
+<label for="oid">Owner ID</label><input id="oid" autocomplete="username" required>
+<label for="key">API key</label><input id="key" type="password" autocomplete="current-password" required>
+<button id="go" type="submit">Sign in</button>
+<pre class="out" id="out" role="alert"></pre>
+</form>
+<p class="alt-link"><a href="index.html">Not the owner? Choose a different role</a></p>
+</main>
+<script src="common.js"></script><script src="user-config.js"></script><script>
+if(sessionStorage.getItem('owner_id'))location.replace('owner-dashboard.html');
+// The cloud checks the credentials (verify_owner). Swap this one call when the secure channel is added.
+const verifyOwner=(id,key)=>api(CLOUD_URL,'/user_data',{headers:{owner_id:id,api_key:key}});
+$('#f').onsubmit=async e=>{
+  e.preventDefault();
+  const id=$('#oid').value.trim(),key=$('#key').value;
+  if(!id||!key)return show('#out','Enter your owner ID and API key.',false);
+  $('#go').disabled=true;
+  const r=await verifyOwner(id,key);
+  $('#go').disabled=false;
+  if(r.status===401)return show('#out','Incorrect owner ID or API key.',false);
+  if(!r.ok)return report('#out',r);
+  $('#key').value='';
+  sessionStorage.setItem('owner_id',id);
+  location.href='owner-dashboard.html';
+};
+</script></body></html>

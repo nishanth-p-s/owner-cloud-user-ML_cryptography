@@ -1,0 +1,40 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Owner console</title><link rel="stylesheet" href="common.css"><style>:root{--accent:#8a5a14}</style></head><body>
+<header><h1>Owner console</h1><p>Deploy the model, approve users and remove accounts. Talks to owner.py, which holds the API key.</p></header>
+<main>
+<section><label class="base">Owner server<input id="base" value="http://127.0.0.1:8001"></label></section>
+<section><h2>Deploy model</h2>
+<p class="note">Sends sleep_model.pth and model_config.json from the owner machine to the cloud.</p>
+<button id="dep">Deploy to cloud</button><pre class="out" id="depout"></pre></section>
+<section><h2>Pending registration requests</h2>
+<button id="load" class="alt">Load requests</button>
+<table id="tbl" hidden><thead><tr><th>UID</th><th>Name</th><th>Phone</th><th>Email</th><th>Decision</th></tr></thead><tbody></tbody></table>
+<button id="send" hidden>Submit decisions</button><pre class="out" id="reqout"></pre></section>
+<section><h2>Remove user</h2>
+<label class="base">UID<input id="uid"></label>
+<button id="rm">Remove user</button><pre class="out" id="rmout"></pre></section>
+</main>
+<script src="common.js"></script><script>
+const B=()=>$('#base').value;
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+$('#dep').onclick=async()=>{show('#depout','Deploying…');report('#depout',await api(B(),'/deploy',{method:'POST'}))};
+$('#load').onclick=async()=>{
+  const r=await api(B(),'/pending_user_requests');
+  if(!r.ok)return report('#reqout',r);
+  // owner.py returns [body, status] as a JSON array
+  const all=Array.isArray(r.data)?r.data[0]:r.data;
+  const waiting=Object.entries(all||{}).filter(([,v])=>/waiting/i.test(v.status||''));
+  const tb=$('#tbl tbody');tb.innerHTML='';
+  waiting.forEach(([uid,v])=>{tb.insertAdjacentHTML('beforeend',`<tr data-uid="${esc(uid)}"><td>${esc(uid)}</td><td>${esc(v.name)}</td><td>${esc(v.ph_no)}</td><td>${esc(v.mail_id)}</td>
+  <td><select aria-label="Decision for ${esc(uid)}"><option value="">Skip</option><option value="yes">Approve</option><option value="no">Reject</option></select></td></tr>`)});
+  $('#tbl').hidden=$('#send').hidden=!waiting.length;
+  show('#reqout',waiting.length?`${waiting.length} request(s) waiting.`:'No requests are waiting.')};
+$('#send').onclick=async()=>{
+  const d={};document.querySelectorAll('#tbl tbody tr').forEach(tr=>{const v=tr.querySelector('select').value;if(v)d[tr.dataset.uid]=v});
+  if(!Object.keys(d).length)return show('#reqout','Choose Approve or Reject for at least one request.',false);
+  const r=await api(B(),'/owner_decision',{method:'POST',body:d});report('#reqout',r);if(r.ok)$('#load').click()};
+$('#rm').onclick=async()=>{
+  const uid=$('#uid').value.trim();if(!uid)return show('#rmout','Enter a UID.',false);
+  if(!confirm('Remove user '+uid+'? This cannot be undone.'))return;
+  report('#rmout',await api(B(),'/remove_user',{method:'POST',params:{UID:uid}}))};
+</script></body></html>
